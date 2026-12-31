@@ -76,13 +76,20 @@ jobs:
           exec > >(tee -a log.txt) 2>&1
           gh release download v1.7.8 -R LiteLDev/LeviLauncher-Android -p '*.apk' -D apk
           unzip -j "$(ls apk/*.apk | head -1)" lib/arm64-v8a/libdiscord_partner_sdk.so -d src/app/src/main/jniLibs/arm64-v8a
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
+        id: java
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
+      - name: Siapkan SDK dan NDK
+        run: |
+          exec > >(tee -a log.txt) 2>&1
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          "$SDK" "platform-tools" "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - uses: xmake-io/github-action-setup-xmake@v1
+        id: xmake
         with: { xmake-version: "2.9.9" }
-      - uses: nttld/setup-ndk@v1
-        with: { ndk-version: r28c, link-to-sdk: true }
       - name: Build APK
         working-directory: src
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace 2>&1 | tee -a "$GITHUB_WORKSPACE/log.txt"
@@ -92,5 +99,5 @@ jobs:
         if: failure()
         run: |
           touch log.txt
-          pesan=$( { grep -A12 "What went wrong" log.txt | head -30; echo "--- akhir log ---"; tail -n 15 log.txt; } | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          pesan=$( { grep -A12 "What went wrong" log.txt | head -30; echo "java=${{ steps.java.outcome }} xmake=${{ steps.xmake.outcome }}"; echo "--- akhir log ---"; tail -n 15 log.txt; } | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Penyebab gagal::$pesan"
