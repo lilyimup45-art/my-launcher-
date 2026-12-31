@@ -6,9 +6,12 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Ambil source LeviLauncher v1.7.8
-        run: git clone --recursive --branch v1.7.8 https://github.com/LiteLDev/LeviLauncher-Android.git src
+        run: git clone --recursive --branch v1.7.8 https://github.com/LiteLDev/LeviLauncher-Android.git src 2>&1 | tee -a "$GITHUB_WORKSPACE/log.txt"
       - name: Pasang patch GW Launcher
         working-directory: src
         run: |
@@ -64,12 +67,13 @@ jobs:
             "configuration_version": "1"}, open('app/google-services.json', 'w'))
           print('Patch selesai')
           PY
-          python3 ../patch.py
+          python3 ../patch.py 2>&1 | tee -a "$GITHUB_WORKSPACE/log.txt"
           echo "curseforge.api_key=${{ secrets.CF_API_KEY }}" >> local.properties
       - name: Ambil pustaka Discord dari APK resmi
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          exec > >(tee -a log.txt) 2>&1
           gh release download v1.7.8 -R LiteLDev/LeviLauncher-Android -p '*.apk' -D apk
           unzip -j "$(ls apk/*.apk | head -1)" lib/arm64-v8a/libdiscord_partner_sdk.so -d src/app/src/main/jniLibs/arm64-v8a
       - uses: actions/setup-java@v4
@@ -81,6 +85,12 @@ jobs:
         with: { ndk-version: r28c, link-to-sdk: true }
       - name: Build APK
         working-directory: src
-        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace 2>&1 | tee -a "$GITHUB_WORKSPACE/log.txt"
       - uses: actions/upload-artifact@v4
         with: { name: GW-Launcher, path: src/app/build/outputs/apk/debug/*.apk }
+      - name: Tampilkan error di halaman depan
+        if: failure()
+        run: |
+          touch log.txt
+          pesan=$( { grep -A12 "What went wrong" log.txt | head -30; echo "--- akhir log ---"; tail -n 15 log.txt; } | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Penyebab gagal::$pesan"
