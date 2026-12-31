@@ -65,6 +65,36 @@ jobs:
                 "android_client_info": {"package_name": "org.levimc.launcher.gw"}},
               "api_key": [{"current_key": "AIzaSyCIOnlyPlaceholderKey"}]}],
             "configuration_version": "1"}, open('app/google-services.json', 'w'))
+          K = 'app/src/main/java/org/levimc/launcher/util/NativeBridgeHelper.kt'
+          edit(K, 'private var gxcoreLoaded = false', 'private var gxcoreLoaded = false\n\n    @Volatile\n    @JvmField\n    var gxcoreError = ""')
+          edit(K, 'catch (_: Throwable) {', 'catch (e: Throwable) {\n                    gxcoreError = e.toString()')
+          N = 'app/src/main/java/org/levimc/launcher/util/NativeImageGuard.java'
+          edit(N, '"Failed to load native image preparation"', '"Failed to load native image preparation: " + NativeBridgeHelper.gxcoreError')
+          # Tema ungu dan logo baru
+          import os
+          W = {'10B981': '8B5CF6', '34D399': 'A78BFA', '059669': '7C3AED', '047857': '6D28D9', 'E8F5E9': 'EDE9FE', 'F8FFF0': 'F7F5FF', 'F1F8E9': 'F1EDFF', '1A3A2A': '2E2257'}
+          NIGHT = {'#000000': '#0B0A14', '#151518': '#17152A', '#1A1A1A': '#211E38'}
+          for p in glob.glob('app/src/main/res/**/*.xml', recursive=True) + glob.glob('app/src/main/java/**/ThemePalette.java', recursive=True):
+              s = open(p, encoding='utf-8').read()
+              o = s
+              for a, b in W.items():
+                  s = re.sub(a, b, s, flags=re.I)
+              if p.endswith('values-night/colors.xml'):
+                  for a, b in NIGHT.items():
+                      s = s.replace('name="background">' + a, 'name="background">' + b).replace('name="surface">' + a, 'name="surface">' + b).replace('name="surface_variant">' + a, 'name="surface_variant">' + b)
+              if p.endswith('.xml'):
+                  s = re.sub(r'(<color name="ic_launcher_adaptive_back">)[^<]*', r'\g<1>#1E1B4B', s)
+              if s != o:
+                  open(p, 'w', encoding='utf-8').write(s)
+          for p in glob.glob('app/src/main/res/drawable*/ic_leaf_logo*.png'):
+              os.remove(p)
+          def logo(name, hexa, petir):
+              open('app/src/main/res/drawable/' + name + '.xml', 'w').write(f"""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+            <path android:fillColor="{hexa}" android:fillType="evenOdd" android:pathData="M48,4 L86,26 L86,70 L48,92 L10,70 L10,26 Z {petir}"/>
+          </vector>""")
+          os.makedirs('app/src/main/res/drawable', exist_ok=True)
+          logo('ic_leaf_logo', '#8B5CF6', 'M54,18 L28,52 L45,52 L40,78 L68,42 L50,42 Z')
+          logo('ic_leaf_logo_mono', '#FFFFFF', 'M54,18 L28,52 L45,52 L40,78 L68,42 L50,42 Z')
           print('Patch selesai')
           PY
           python3 ../patch.py 2>&1 | tee -a "$GITHUB_WORKSPACE/log.txt"
