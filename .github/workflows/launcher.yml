@@ -1,0 +1,86 @@
+name: Build GW Launcher
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/launcher.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil source LeviLauncher v1.7.8
+        run: git clone --recursive --branch v1.7.8 https://github.com/LiteLDev/LeviLauncher-Android.git src
+      - name: Pasang patch GW Launcher
+        working-directory: src
+        run: |
+          cat > ../patch.py <<'PY'
+          import re, glob
+          def edit(p, a, b, count=1):
+              s = open(p, encoding='utf-8').read()
+              assert a in s, f'Pola tidak ketemu di {p}: {a[:50]}'
+              open(p, 'w', encoding='utf-8').write(s.replace(a, b, count))
+          
+          L = 'app/src/main/java/org/levimc/launcher/core/mods/ModNativeLoader.java'
+          edit(L, '        List<Mod> mods = modManager.getMods();\n', '''        File marker = new File(cacheDir, "loading_mod.txt");
+                  if (marker.isFile()) {
+                      String crashed = readFile(marker).trim();
+                      modManager.getMods();
+                      modManager.setModEnabled(crashed, false);
+                      marker.delete();
+                      notifyMessage(listener, "Mod dikarantina karena crash: " + crashed);
+                  }
+                  List<Mod> mods = modManager.getMods();
+          ''')
+          edit(L, '                System.load(', '                writeManifest(marker, mod.getId());\n                System.load(')
+          edit(L, '                notifyFailure(listener, mod, e);\n            }\n        }\n',
+                  '                notifyFailure(listener, mod, e);\n            } finally {\n                marker.delete();\n            }\n        }\n')
+          
+          # Lepas Discord
+          open('app/src/main/java/org/levimc/launcher/core/discord/DiscordPresence.java', 'w').write('''package org.levimc.launcher.core.discord;
+          
+          import android.app.Application;
+          
+          public final class DiscordPresence {
+              public static void initialize(Application application) {}
+              public static boolean isConfigured() { return false; }
+              public static void refresh() {}
+              public static void shutdown() {}
+          }
+          ''')
+          G = 'app/build.gradle'
+          edit(G, "    implementation files('libs/discord_partner_sdk.aar')\n", '')
+          edit(G, 'applicationId "org.levimc.launcher"', 'applicationId "org.levimc.launcher.gw"')
+          edit(G, 'mappingFileUploadEnabled true', 'mappingFileUploadEnabled false', -1)
+          
+          for p in glob.glob('app/src/main/res/values*/strings.xml'):
+              s = open(p, encoding='utf-8').read()
+              s = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\1GW Launcher\2', s)
+              open(p, 'w', encoding='utf-8').write(s)
+          
+          import json
+          json.dump({"project_info": {"project_number": "000000000000", "project_id": "ci-placeholder"},
+            "client": [{"client_info": {"mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                "android_client_info": {"package_name": "org.levimc.launcher.gw"}},
+              "api_key": [{"current_key": "AIzaSyCIOnlyPlaceholderKey"}]}],
+            "configuration_version": "1"}, open('app/google-services.json', 'w'))
+          print('Patch selesai')
+          PY
+          python3 ../patch.py
+          echo "curseforge.api_key=${{ secrets.CF_API_KEY }}" >> local.properties
+      - name: Ambil pustaka Discord dari APK resmi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.7.8 -R LiteLDev/LeviLauncher-Android -p '*.apk' -D apk
+          unzip -j "$(ls apk/*.apk | head -1)" lib/arm64-v8a/libdiscord_partner_sdk.so -d src/app/src/main/jniLibs/arm64-v8a
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with: { xmake-version: "2.9.9" }
+      - uses: nttld/setup-ndk@v1
+        with: { ndk-version: r28c, link-to-sdk: true }
+      - name: Build APK
+        working-directory: src
+        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with: { name: GW-Launcher, path: src/app/build/outputs/apk/debug/*.apk }
